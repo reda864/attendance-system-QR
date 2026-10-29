@@ -172,12 +172,13 @@
             <th>#</th>
             <th>Nom</th>
             <th>Code Massar</th>
-            <th>Classe</th>
+            <th>Classe principale</th>
+            <th>Modules & Enjambements</th>
             <th>Actions</th>
           </tr>
         </thead>
         <tbody id="studentsBody">
-          <tr class="empty-row"><td colspan="5">Chargement…</td></tr>
+          <tr class="empty-row"><td colspan="6">Chargement…</td></tr>
         </tbody>
       </table>
     </div>
@@ -334,6 +335,50 @@
     <div class="modal-footer">
       <button class="btn outline" data-close="modalAddStudent">Annuler</button>
       <button class="btn" id="btnSubmitStudent">Ajouter l'étudiant</button>
+    </div>
+  </div>
+<!-- ── MODAL: Student Modules / Enjambement ── -->
+<div class="modal-backdrop" id="modalStudentModules">
+  <div class="modal" style="max-width: 680px;">
+    <div class="modal-header">
+      <h3 id="modalStudentModulesTitle">Modules & Enjambements</h3>
+      <button class="modal-close" data-close="modalStudentModules">✕</button>
+    </div>
+    <div class="modal-body">
+      <p id="modalStudentModulesSubtitle" style="font-size:0.88rem;color:var(--muted);margin-bottom:1rem;"></p>
+      
+      <div style="background:var(--surface2, #f8fafc);border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1.25rem;">
+        <h4 style="font-size:0.92rem;margin-bottom:0.75rem;">+ Inscrire à un module (ex: Enjambement S1 / S3 / S5)</h4>
+        <div class="field-row">
+          <div class="field" style="flex:2">
+            <label>Module</label>
+            <select id="smModuleSelect"><option value="">— Sélectionner un module —</option></select>
+          </div>
+          <div class="field" style="flex:1">
+            <label>Type d'inscription</label>
+            <select id="smTypeSelect">
+              <option value="retake">Enjambement / Dette</option>
+              <option value="regular">Normal</option>
+              <option value="repeater">Ajourné</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row" style="margin-top:0.5rem;align-items:flex-end;">
+          <div class="field" style="flex:1">
+            <label>Groupe TD/TP (optionnel)</label>
+            <input type="text" id="smGroupInput" placeholder="Ex: G1, Section A" />
+          </div>
+          <button class="btn" id="btnAddStudentModule" type="button" style="height:38px;">Ajouter l'inscription</button>
+        </div>
+      </div>
+
+      <h4 style="font-size:0.92rem;margin-bottom:0.5rem;">Modules inscrits pour cet étudiant :</h4>
+      <div id="studentModulesList" style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:0.5rem;">
+        <div style="color:var(--muted);font-size:0.85rem;">Chargement des modules...</div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn outline" data-close="modalStudentModules">Fermer</button>
     </div>
   </div>
 </div>
@@ -653,18 +698,92 @@
       s.code_massar, s.classe_name
     ));
     if (!filtered.length) {
-      tbody.innerHTML = `<tr class="empty-row"><td colspan="5">${query ? 'Aucun résultat.' : 'Aucun étudiant.'}</td></tr>`;
+      tbody.innerHTML = `<tr class="empty-row"><td colspan="6">${query ? 'Aucun résultat.' : 'Aucun étudiant.'}</td></tr>`;
       return;
     }
-    tbody.innerHTML = filtered.map((s, i) => `
-      <tr>
-        <td><span style="color:var(--muted)">${i + 1}</span></td>
-        <td><strong>${esc(s.first_name)} ${esc(s.last_name)}</strong></td>
-        <td style="font-family:monospace;color:var(--accent)">${esc(s.code_massar)}</td>
-        <td style="color:var(--muted)">${esc(s.classe_name || '—')}</td>
-        <td><button class="btn sm outline" style="color:var(--red)" onclick="deleteStudent(${s.id})">Supprimer</button></td>
-      </tr>
-    `).join('');
+    tbody.innerHTML = filtered.map((s, i) => {
+      const modules = s.enrolled_modules || [];
+      const moduleBadges = modules.length
+        ? modules.map(m => `
+            <span class="badge ${m.enrollment_type === 'retake' ? 'badge-absent' : 'badge-present'}" title="${esc(m.module_name)}">
+              ${esc(m.module_code || m.module_name.slice(0, 10))} (${esc(m.enrollment_type === 'retake' ? 'Dette' : m.semester_code)})
+            </span>
+          `).join(' ')
+        : '<span style="color:var(--muted);font-size:0.8rem">—</span>';
+
+      return `
+        <tr>
+          <td><span style="color:var(--muted)">${i + 1}</span></td>
+          <td><strong>${esc(s.first_name)} ${esc(s.last_name)}</strong></td>
+          <td style="font-family:monospace;color:var(--accent)">${esc(s.code_massar)}</td>
+          <td style="color:var(--muted)">${esc(s.classe_name || '—')}</td>
+          <td>${moduleBadges}</td>
+          <td class="actions-cell">
+            <button class="btn sm outline" onclick="openStudentModulesModal(${s.id})">Modules / Enjambement</button>
+            <button class="btn sm outline" style="color:var(--red)" onclick="deleteStudent(${s.id})">Supprimer</button>
+          </td>
+        </tr>
+      `;
+    }).join('');
+  }
+
+  let activeStudentForModules = null;
+
+  async function openStudentModulesModal(studentId) {
+    const student = allStudents.find(s => s.id === studentId);
+    if (!student) return;
+    activeStudentForModules = student;
+    document.getElementById('modalStudentModulesTitle').textContent =
+      `Modules & Enjambements — ${student.first_name} ${student.last_name}`;
+    document.getElementById('modalStudentModulesSubtitle').textContent =
+      `Classe principale : ${student.classe_name || '—'} · Massar : ${student.code_massar}`;
+
+    const select = document.getElementById('smModuleSelect');
+    select.innerHTML = '<option value="">— Choisir un module —</option>' +
+      allModules.map(m => `<option value="${m.id}">${esc(m.name)} (${esc(m.classe_name || '')} · ${esc(m.semester_code || '')})</option>`).join('');
+
+    await refreshStudentModulesList(studentId);
+    openModal('modalStudentModules');
+  }
+
+  async function refreshStudentModulesList(studentId) {
+    const container = document.getElementById('studentModulesList');
+    try {
+      const enrollments = await API.apiFetch(`/students/${studentId}/modules/`);
+      if (!enrollments.length) {
+        container.innerHTML = '<div style="color:var(--muted);font-size:0.88rem;padding:0.5rem 0;">Aucun module assigné individuellement pour cet étudiant.</div>';
+        return;
+      }
+      container.innerHTML = enrollments.map(enr => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0.6rem 0.75rem;background:var(--card-bg,#fff);border:1px solid var(--border);border-radius:6px;">
+          <div>
+            <strong>${esc(enr.module_name)}</strong>
+            <span style="font-size:0.75rem;color:var(--muted);margin-left:0.5rem;">(${esc(enr.classe_name)} · ${esc(enr.semester_code)})</span>
+            <div style="margin-top:0.25rem;">
+              <span class="badge ${enr.enrollment_type === 'retake' ? 'badge-absent' : 'badge-present'}">${esc(enr.enrollment_type_display)}</span>
+              ${enr.group ? `<span class="badge" style="background:#e0f2fe;color:#0369a1;">${esc(enr.group)}</span>` : ''}
+            </div>
+          </div>
+          <button class="btn sm outline" style="color:var(--red)" onclick="deleteModuleEnrollment(${enr.id})">Retirer</button>
+        </div>
+      `).join('');
+    } catch (e) {
+      container.innerHTML = `<div style="color:var(--red);font-size:0.85rem;">Erreur: ${esc(e.message)}</div>`;
+    }
+  }
+
+  async function deleteModuleEnrollment(enrollmentId) {
+    if (!confirm('Retirer cette inscription au module ?')) return;
+    try {
+      await API.apiFetch(`/module-enrollments/${enrollmentId}/`, { method: 'DELETE' });
+      showToast('Inscription retirée.', 'success');
+      if (activeStudentForModules) {
+        await refreshStudentModulesList(activeStudentForModules.id);
+        await loadStudents();
+      }
+    } catch (e) {
+      showToast(e.message, 'error');
+    }
   }
 
   async function deleteStudent(id) {
@@ -1486,6 +1605,29 @@
       showToast(e.message, 'error');
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btnAddStudentModule')?.addEventListener('click', async () => {
+    if (!activeStudentForModules) return;
+    const moduleId = document.getElementById('smModuleSelect').value;
+    const type = document.getElementById('smTypeSelect').value;
+    const group = (document.getElementById('smGroupInput').value || '').trim();
+    if (!moduleId) {
+      showToast('Veuillez sélectionner un module.', 'error');
+      return;
+    }
+    try {
+      await API.apiFetch(`/students/${activeStudentForModules.id}/modules/`, {
+        method: 'POST',
+        body: JSON.stringify({ module_id: parseInt(moduleId), enrollment_type: type, group })
+      });
+      showToast('Inscription au module enregistrée !', 'success');
+      await refreshStudentModulesList(activeStudentForModules.id);
+      await loadStudents();
+      document.getElementById('smGroupInput').value = '';
+    } catch (e) {
+      showToast(e.message, 'error');
     }
   });
 
