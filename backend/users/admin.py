@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
-from .models import Classe, Module, Semester, Student, User
+from .models import Classe, Module, ModuleEnrollment, Semester, Student, User
 
 
 @admin.register(Classe)
@@ -23,6 +23,39 @@ class ModuleAdmin(admin.ModelAdmin):
     list_display = ["name", "code", "semester", "teacher", "created_at"]
     list_filter = ["semester__classe", "teacher"]
     search_fields = ["name", "code", "teacher__email"]
+
+
+class ModuleEnrollmentInline(admin.TabularInline):
+    model = ModuleEnrollment
+    extra = 1
+    autocomplete_fields = ["module"]
+
+
+@admin.register(ModuleEnrollment)
+class ModuleEnrollmentAdmin(admin.ModelAdmin):
+    list_display = [
+        "student",
+        "module",
+        "academic_year",
+        "enrollment_type",
+        "group",
+        "is_active",
+        "created_at",
+    ]
+    list_filter = [
+        "enrollment_type",
+        "academic_year",
+        "is_active",
+        "module__semester__classe",
+    ]
+    search_fields = [
+        "student__first_name",
+        "student__last_name",
+        "student__code_massar",
+        "module__name",
+        "module__code",
+    ]
+    autocomplete_fields = ["student", "module"]
 
 
 @admin.register(User)
@@ -72,3 +105,4 @@ class StudentAdmin(admin.ModelAdmin):
     list_display = ["first_name", "last_name", "code_massar", "classe"]
     list_filter = ["classe"]
     search_fields = ["first_name", "last_name", "code_massar"]
+    inlines = [ModuleEnrollmentInline]

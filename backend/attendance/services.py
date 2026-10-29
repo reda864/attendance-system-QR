@@ -205,10 +205,22 @@ class AttendanceService:
                 "Contactez votre enseignant pour vous inscrire."
             )
 
-        if student.classe_id != session.classe_id:
+        # Check student eligibility for this session:
+        # In Moroccan faculties (LMD), students can have unvalidated modules from lower
+        # semesters (enjambement / dette, e.g. S1 for an S3 student).
+        if session.module_id:
+            # 1. Module-based check: is student enrolled in this module (regular or enjambement)?
+            is_enrolled = student.is_enrolled_in_module(session.module_id)
+            # 2. Or student belongs to the session class (fallback for backward compatibility)
+            is_authorized = is_enrolled or (student.classe_id == session.classe_id)
+        else:
+            # General session without module: check class
+            is_authorized = (student.classe_id == session.classe_id)
+
+        if not is_authorized:
             AttendanceService._log_suspicious(
                 SuspiciousAttempt.ATTEMPT_CLASS_MISMATCH,
-                "Student does not belong to session class.",
+                "Student is not enrolled in this module or session class.",
                 session=session,
                 qr_token=qr_token,
                 code_massar=code_massar,
@@ -221,7 +233,9 @@ class AttendanceService:
                 latitude=latitude,
                 longitude=longitude,
             )
-            raise ValueError("Vous n'appartenez pas à la classe de cette séance.")
+            raise ValueError(
+                "Vous n'êtes pas inscrit(e) à ce module pour cette séance."
+            )
 
         name_matches = (
             student.first_name.strip().lower() == first_name.strip().lower()

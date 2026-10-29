@@ -17,6 +17,7 @@ from rest_framework.routers import DefaultRouter
 
 from users.views import (
     ClasseViewSet,
+    ModuleEnrollmentViewSet,
     ModuleViewSet,
     SemesterViewSet,
     StudentViewSet,
@@ -101,6 +102,7 @@ api_router.register("users", UserViewSet, basename="user")
 api_router.register("classes", ClasseViewSet, basename="classe")
 api_router.register("semesters", SemesterViewSet, basename="semester")
 api_router.register("modules", ModuleViewSet, basename="module")
+api_router.register("module-enrollments", ModuleEnrollmentViewSet, basename="module-enrollment")
 api_router.register("students", StudentViewSet, basename="student")
 api_router.register("sessions", SessionViewSet, basename="session")
 

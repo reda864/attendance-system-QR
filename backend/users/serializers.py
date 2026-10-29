@@ -1,7 +1,7 @@
 from django.contrib.auth import authenticate
 from rest_framework import serializers
 
-from .models import Classe, Module, Semester, Student, User
+from .models import Classe, Module, ModuleEnrollment, Semester, Student, User
 
 
 class LoginSerializer(serializers.Serializer):
@@ -292,6 +292,7 @@ class ModuleSerializer(serializers.ModelSerializer):
 class StudentSerializer(serializers.ModelSerializer):
     classe_name = serializers.CharField(source="classe.name", read_only=True)
     classe_field = serializers.CharField(source="classe.field", read_only=True)
+    enrolled_modules = serializers.SerializerMethodField()
 
     class Meta:
         model = Student
@@ -304,6 +305,85 @@ class StudentSerializer(serializers.ModelSerializer):
             "classe",
             "classe_name",
             "classe_field",
+            "enrolled_modules",
             "created_at",
         ]
         read_only_fields = ["id", "created_at"]
+
+    def get_enrolled_modules(self, obj):
+        enrollments = obj.module_enrollments.filter(is_active=True).select_related(
+            "module__semester__classe"
+        )
+        return [
+            {
+                "id": enr.id,
+                "module_id": enr.module_id,
+                "module_name": enr.module.name,
+                "module_code": enr.module.code,
+                "semester_code": enr.module.semester.code,
+                "classe_name": enr.module.semester.classe.name,
+                "academic_year": enr.academic_year,
+                "enrollment_type": enr.enrollment_type,
+                "enrollment_type_display": enr.get_enrollment_type_display(),
+                "group": enr.group,
+            }
+            for enr in enrollments
+        ]
+
+
+class ModuleEnrollmentSerializer(serializers.ModelSerializer):
+    student_name = serializers.CharField(source="student.full_name", read_only=True)
+    student_code_massar = serializers.CharField(
+        source="student.code_massar", read_only=True
+    )
+    module_name = serializers.CharField(source="module.name", read_only=True)
+    module_code = serializers.CharField(source="module.code", read_only=True)
+    semester_code = serializers.CharField(
+        source="module.semester.code", read_only=True
+    )
+    classe_id = serializers.IntegerField(
+        source="module.semester.classe_id", read_only=True
+    )
+    classe_name = serializers.CharField(
+        source="module.semester.classe.name", read_only=True
+    )
+    enrollment_type_display = serializers.CharField(
+        source="get_enrollment_type_display", read_only=True
+    )
+
+    class Meta:
+        model = ModuleEnrollment
+        fields = [
+            "id",
+            "student",
+            "student_name",
+            "student_code_massar",
+            "module",
+            "module_name",
+            "module_code",
+            "semester_code",
+            "classe_id",
+            "classe_name",
+            "academic_year",
+            "enrollment_type",
+            "enrollment_type_display",
+            "group",
+            "is_active",
+            "created_at",
+        ]
+        read_only_fields = ["id", "created_at"]
+
+
+class BulkEnrollmentSerializer(serializers.Serializer):
+    student_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=False
+    )
+    classe_id = serializers.IntegerField(required=False)
+    module_ids = serializers.ListField(
+        child=serializers.IntegerField(), required=True
+    )
+    academic_year = serializers.CharField(max_length=20, default="2025-2026")
+    enrollment_type = serializers.ChoiceField(
+        choices=ModuleEnrollment.ENROLLMENT_TYPES, default="regular"
+    )
+    group = serializers.CharField(max_length=50, required=False, allow_blank=True, default="")

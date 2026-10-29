@@ -220,3 +220,86 @@ class Student(models.Model):
 
     def __str__(self):
         return f"{self.first_name} {self.last_name} ({self.code_massar})"
+
+    @property
+    def full_name(self):
+        return f"{self.first_name} {self.last_name}"
+
+    def is_enrolled_in_module(self, module_id: int) -> bool:
+        """Return True if student is enrolled in this module (regular or enjambement)."""
+        return self.module_enrollments.filter(
+            module_id=module_id, is_active=True
+        ).exists()
+
+    def get_enrolled_module_ids(self) -> list[int]:
+        return list(
+            self.module_enrollments.filter(is_active=True).values_list(
+                "module_id", flat=True
+            )
+        )
+
+
+class ModuleEnrollment(models.Model):
+    """
+    Inscription pédagogique (IP) d'un étudiant à un module.
+    Permet la gestion du système universitaire marocain :
+    - Inscription normale (semestre courant)
+    - Enjambement / Dette / Rattrapage (module d'un semestre inférieur non validé, ex: S1 pour un étudiant en S3)
+    - Redoublement partiel (Ajourné ne reprenant que les modules non validés)
+    """
+
+    ENROLLMENT_TYPES = [
+        ("regular", "Normal (Semestre courant)"),
+        ("retake", "Enjambement / Dette (Rattrapage)"),
+        ("repeater", "Ajourné / Redoublant"),
+    ]
+
+    student = models.ForeignKey(
+        Student,
+        on_delete=models.CASCADE,
+        related_name="module_enrollments",
+        verbose_name="Étudiant",
+    )
+    module = models.ForeignKey(
+        Module,
+        on_delete=models.CASCADE,
+        related_name="enrollments",
+        verbose_name="Module",
+    )
+    academic_year = models.CharField(
+        max_length=20,
+        default="2025-2026",
+        verbose_name="Année universitaire",
+        blank=True,
+    )
+    enrollment_type = models.CharField(
+        max_length=20,
+        choices=ENROLLMENT_TYPES,
+        default="regular",
+        verbose_name="Type d'inscription",
+    )
+    group = models.CharField(
+        max_length=50,
+        blank=True,
+        default="",
+        verbose_name="Groupe / Section",
+        help_text="Ex: Section A, Groupe TD 1, TP 2",
+    )
+    is_active = models.BooleanField(default=True, verbose_name="Actif")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "module_enrollments"
+        ordering = ["-created_at"]
+        verbose_name = "Inscription Module"
+        verbose_name_plural = "Inscriptions Modules"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "module", "academic_year"],
+                name="uniq_student_module_per_academic_year",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.student.full_name} — {self.module.name} ({self.get_enrollment_type_display()})"
+

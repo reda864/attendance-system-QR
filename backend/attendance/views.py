@@ -281,7 +281,13 @@ class SessionStatsView(APIView):
 
         attendances = Attendance.objects.filter(session=session)
         suspicious = SuspiciousAttempt.objects.filter(session=session)
-        total_students = session.classe.students.count()
+        if session.module_id:
+            total_students = Student.objects.filter(
+                Q(module_enrollments__module_id=session.module_id, module_enrollments__is_active=True)
+                | Q(classe_id=session.classe_id)
+            ).distinct().count()
+        else:
+            total_students = session.classe.students.count()
 
         duplicate_attempts = suspicious.filter(
             attempt_type__in=[
@@ -473,7 +479,22 @@ def _build_custom_export_data(user, classe_id, session_ids=None, student_ids=Non
     if not sessions:
         raise ValueError("Aucune séance trouvée pour cette sélection.")
 
-    students_qs = Student.objects.filter(classe=classe).order_by("last_name", "first_name")
+    module_ids = [s.module_id for s in sessions if s.module_id]
+    if module_ids:
+        students_qs = (
+            Student.objects.filter(
+                Q(classe=classe)
+                | Q(
+                    module_enrollments__module_id__in=module_ids,
+                    module_enrollments__is_active=True,
+                )
+            )
+            .select_related("classe")
+            .distinct()
+            .order_by("last_name", "first_name")
+        )
+    else:
+        students_qs = Student.objects.filter(classe=classe).select_related("classe").order_by("last_name", "first_name")
     if student_ids:
         students_qs = students_qs.filter(pk__in=student_ids)
     students = list(students_qs)
@@ -517,7 +538,7 @@ def _build_custom_export_data(user, classe_id, session_ids=None, student_ids=Non
                     "first_name": student.first_name,
                     "last_name": student.last_name,
                     "code_massar": student.code_massar,
-                    "classe": classe.name,
+                    "classe": student.classe.name if student.classe else classe.name,
                     "subject": session.subject,
                     "date": str(session.date),
                     "start_time": str(session.start_time)[:5],

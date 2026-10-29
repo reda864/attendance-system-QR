@@ -13,12 +13,14 @@ from rest_framework.serializers import BaseSerializer
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from .models import Classe, Module, Semester, Student, User
+from .models import Classe, Module, ModuleEnrollment, Semester, Student, User
 from .permissions import IsAdmin, IsAdminOrTeacher
 from .roles import acting_as_teacher, get_active_role
 from .serializers import (
+    BulkEnrollmentSerializer,
     ClasseSerializer,
     LoginSerializer,
+    ModuleEnrollmentSerializer,
     ModuleSerializer,
     SemesterSerializer,
     StudentSerializer,
@@ -239,6 +241,32 @@ class ModuleViewSet(viewsets.ModelViewSet):
             qs = qs.filter(teacher=user)
         return qs
 
+    @action(detail=True, methods=["get"], url_path="students")
+    def students(self, request, pk=None):
+        module = self.get_object()
+        enrollments = (
+            ModuleEnrollment.objects.filter(module=module, is_active=True)
+            .select_related("student__classe")
+            .order_by("student__last_name", "student__first_name")
+        )
+        data = [
+            {
+                "enrollment_id": enr.id,
+                "student_id": enr.student_id,
+                "first_name": enr.student.first_name,
+                "last_name": enr.student.last_name,
+                "code_massar": enr.student.code_massar,
+                "classe_id": enr.student.classe_id,
+                "classe_name": enr.student.classe.name,
+                "enrollment_type": enr.enrollment_type,
+                "enrollment_type_display": enr.get_enrollment_type_display(),
+                "group": enr.group,
+                "academic_year": enr.academic_year,
+            }
+            for enr in enrollments
+        ]
+        return Response(data)
+
 
 class StudentViewSet(viewsets.ModelViewSet):
     queryset = Student.objects.select_related("classe", "user").order_by("last_name")
@@ -305,6 +333,147 @@ class StudentViewSet(viewsets.ModelViewSet):
             content_type=(
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             ),
+        )
+
+    @action(detail=True, methods=["get", "post"], url_path="modules")
+    def modules(self, request, pk=None):
+        student = self.get_object()
+        if request.method == "GET":
+            enrollments = student.module_enrollments.filter(
+                is_active=True
+            ).select_related("module__semester__classe")
+            serializer = ModuleEnrollmentSerializer(enrollments, many=True)
+            return Response(serializer.data)
+
+        # POST: Inscription à un module (normal, enjambement, etc.)
+        module_id = request.data.get("module_id") or request.data.get("module")
+        if not module_id:
+            return Response(
+                {"error": "module_id requis."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        try:
+            module = Module.objects.get(pk=module_id)
+        except Module.DoesNotExist:
+            return Response(
+                {"error": "Module introuvable."}, status=status.HTTP_404_NOT_FOUND
+            )
+
+        academic_year = request.data.get("academic_year", "2025-2026")
+        enrollment_type = request.data.get("enrollment_type", "regular")
+        group = request.data.get("group", "")
+
+        enrollment, created = ModuleEnrollment.objects.update_or_create(
+            student=student,
+            module=module,
+            academic_year=academic_year,
+            defaults={
+                "enrollment_type": enrollment_type,
+                "group": group,
+                "is_active": True,
+            },
+        )
+        return Response(
+            ModuleEnrollmentSerializer(enrollment).data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class ModuleEnrollmentViewSet(viewsets.ModelViewSet):
+    """
+    Gestion des inscriptions pédagogiques aux modules.
+    Permet de gérer l'enjambement (ex. étudiant de S3 inscrit à un module de S1).
+    """
+
+    queryset = ModuleEnrollment.objects.select_related(
+        "student__classe", "module__semester__classe"
+    ).order_by("-created_at")
+    serializer_class = ModuleEnrollmentSerializer
+    permission_classes = [IsAuthenticated, IsAdminOrTeacher]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        student_id = self.request.query_params.get("student")
+        if student_id:
+            qs = qs.filter(student_id=student_id)
+        module_id = self.request.query_params.get("module")
+        if module_id:
+            qs = qs.filter(module_id=module_id)
+        classe_id = self.request.query_params.get("classe")
+        if classe_id:
+            qs = qs.filter(student__classe_id=classe_id)
+        enrollment_type = self.request.query_params.get("type")
+        if enrollment_type:
+            qs = qs.filter(enrollment_type=enrollment_type)
+        academic_year = self.request.query_params.get("academic_year")
+        if academic_year:
+            qs = qs.filter(academic_year=academic_year)
+
+        user = self.request.user
+        if acting_as_teacher(user):
+            # Enseignant voit les inscriptions à ses modules
+            qs = qs.filter(module__teacher=user)
+
+        return qs
+
+    def get_permissions(self):
+        if self.action in (
+            "create",
+            "update",
+            "partial_update",
+            "destroy",
+            "bulk_enroll",
+        ):
+            return [IsAuthenticated(), IsAdmin()]
+        return [IsAuthenticated(), IsAdminOrTeacher()]
+
+    @action(detail=False, methods=["post"], url_path="bulk-enroll")
+    def bulk_enroll(self, request):
+        serializer = BulkEnrollmentSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        student_ids = data.get("student_ids") or []
+        classe_id = data.get("classe_id")
+        module_ids = data["module_ids"]
+        academic_year = data.get("academic_year", "2025-2026")
+        enrollment_type = data.get("enrollment_type", "regular")
+        group = data.get("group", "")
+
+        if classe_id:
+            class_students = list(
+                Student.objects.filter(classe_id=classe_id).values_list("pk", flat=True)
+            )
+            student_ids = list(set(student_ids + class_students))
+
+        if not student_ids:
+            return Response(
+                {"error": "Aucun étudiant spécifié ou trouvé dans la classe."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        created_count = 0
+        for s_id in student_ids:
+            for m_id in module_ids:
+                _, created = ModuleEnrollment.objects.get_or_create(
+                    student_id=s_id,
+                    module_id=m_id,
+                    academic_year=academic_year,
+                    defaults={
+                        "enrollment_type": enrollment_type,
+                        "group": group,
+                        "is_active": True,
+                    },
+                )
+                if created:
+                    created_count += 1
+
+        return Response(
+            {
+                "message": f"{created_count} inscription(s) créée(s) avec succès.",
+                "created_count": created_count,
+                "total_targeted": len(student_ids) * len(module_ids),
+            },
+            status=status.HTTP_201_CREATED,
         )
 
 
