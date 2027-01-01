@@ -173,7 +173,7 @@
             <th>Nom</th>
             <th>Code Massar</th>
             <th>Classe principale</th>
-            <th>Modules & Enjambements</th>
+            <th>Semestres & modules</th>
             <th>Actions</th>
           </tr>
         </thead>
@@ -337,18 +337,48 @@
       <button class="btn" id="btnSubmitStudent">Ajouter l'étudiant</button>
     </div>
   </div>
-<!-- ── MODAL: Student Modules / Enjambement ── -->
+<!-- ── MODAL: Student Semester and Module Enrollments ── -->
 <div class="modal-backdrop" id="modalStudentModules">
   <div class="modal" style="max-width: 680px;">
     <div class="modal-header">
-      <h3 id="modalStudentModulesTitle">Modules & Enjambements</h3>
+      <h3 id="modalStudentModulesTitle">Semestres & modules</h3>
       <button class="modal-close" data-close="modalStudentModules">✕</button>
     </div>
     <div class="modal-body">
       <p id="modalStudentModulesSubtitle" style="font-size:0.88rem;color:var(--muted);margin-bottom:1rem;"></p>
-      
+
       <div style="background:var(--surface2, #f8fafc);border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1.25rem;">
-        <h4 style="font-size:0.92rem;margin-bottom:0.75rem;">+ Inscrire à un module (ex: Enjambement S1 / S3 / S5)</h4>
+        <h4 style="font-size:0.92rem;margin-bottom:0.75rem;">+ Inscrire à un semestre</h4>
+        <div class="field-row">
+          <div class="field" style="flex:2">
+            <label>Semestre</label>
+            <select id="ssSemesterSelect"><option value="">— Sélectionner un semestre —</option></select>
+          </div>
+          <div class="field" style="flex:1">
+            <label>Type d'inscription</label>
+            <select id="ssTypeSelect">
+              <option value="regular">Normal</option>
+              <option value="retake">Enjambement / Dette</option>
+              <option value="repeater">Ajourné / Redoublant</option>
+            </select>
+          </div>
+        </div>
+        <div class="field-row" style="margin-top:0.5rem;align-items:flex-end;">
+          <div class="field" style="flex:1">
+            <label>Année universitaire</label>
+            <input type="text" id="ssAcademicYear" value="2025-2026" />
+          </div>
+          <button class="btn" id="btnAddStudentSemester" type="button" style="height:38px;">Ajouter le semestre</button>
+        </div>
+      </div>
+
+      <h4 style="font-size:0.92rem;margin-bottom:0.5rem;">Semestres enregistrés :</h4>
+      <div id="studentSemestersList" style="max-height:180px;overflow-y:auto;display:flex;flex-direction:column;gap:0.5rem;margin-bottom:1.25rem;">
+        <div style="color:var(--muted);font-size:0.85rem;">Chargement des semestres...</div>
+      </div>
+
+      <div style="background:var(--surface2, #f8fafc);border:1px solid var(--border);border-radius:10px;padding:1rem;margin-bottom:1.25rem;">
+        <h4 style="font-size:0.92rem;margin-bottom:0.75rem;">+ Inscrire à un module précis</h4>
         <div class="field-row">
           <div class="field" style="flex:2">
             <label>Module</label>
@@ -372,7 +402,7 @@
         </div>
       </div>
 
-      <h4 style="font-size:0.92rem;margin-bottom:0.5rem;">Modules inscrits pour cet étudiant :</h4>
+      <h4 style="font-size:0.92rem;margin-bottom:0.5rem;">Modules inscrits (nécessaires pour les dettes) :</h4>
       <div id="studentModulesList" style="max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:0.5rem;">
         <div style="color:var(--muted);font-size:0.85rem;">Chargement des modules...</div>
       </div>
@@ -703,6 +733,12 @@
     }
     tbody.innerHTML = filtered.map((s, i) => {
       const modules = s.enrolled_modules || [];
+      const semesters = s.semester_enrollments || [];
+      const semesterBadges = semesters.map(enr => `
+        <span class="badge ${enr.enrollment_type === 'retake' ? 'badge-absent' : 'badge-present'}" title="${esc(enr.classe_name)} · ${esc(enr.academic_year)}">
+          ${esc(enr.semester_code)} (${esc(enr.enrollment_type_display)})
+        </span>
+      `).join(' ');
       const moduleBadges = modules.length
         ? modules.map(m => `
             <span class="badge ${m.enrollment_type === 'retake' ? 'badge-absent' : 'badge-present'}" title="${esc(m.module_name)}">
@@ -717,9 +753,9 @@
           <td><strong>${esc(s.first_name)} ${esc(s.last_name)}</strong></td>
           <td style="font-family:monospace;color:var(--accent)">${esc(s.code_massar)}</td>
           <td style="color:var(--muted)">${esc(s.classe_name || '—')}</td>
-          <td>${moduleBadges}</td>
+          <td>${semesterBadges || '<span style="color:var(--muted);font-size:0.8rem">Aucun semestre supplémentaire</span>'}<div style="margin-top:0.25rem">${moduleBadges}</div></td>
           <td class="actions-cell">
-            <button class="btn sm outline" onclick="openStudentModulesModal(${s.id})">Modules / Enjambement</button>
+            <button class="btn sm outline" onclick="openStudentModulesModal(${s.id})">Semestres / modules</button>
             <button class="btn sm outline" style="color:var(--red)" onclick="deleteStudent(${s.id})">Supprimer</button>
           </td>
         </tr>
@@ -734,16 +770,61 @@
     if (!student) return;
     activeStudentForModules = student;
     document.getElementById('modalStudentModulesTitle').textContent =
-      `Modules & Enjambements — ${student.first_name} ${student.last_name}`;
+      `Semestres & modules — ${student.first_name} ${student.last_name}`;
     document.getElementById('modalStudentModulesSubtitle').textContent =
       `Classe principale : ${student.classe_name || '—'} · Massar : ${student.code_massar}`;
 
     const select = document.getElementById('smModuleSelect');
     select.innerHTML = '<option value="">— Choisir un module —</option>' +
       allModules.map(m => `<option value="${m.id}">${esc(m.name)} (${esc(m.classe_name || '')} · ${esc(m.semester_code || '')})</option>`).join('');
+    const semesterSelect = document.getElementById('ssSemesterSelect');
+    semesterSelect.innerHTML = '<option value="">— Choisir un semestre —</option>' +
+      allSemesters.map(s => `<option value="${s.id}">${esc(s.classe_name || '')} · ${esc(s.code)}</option>`).join('');
 
-    await refreshStudentModulesList(studentId);
+    await Promise.all([
+      refreshStudentSemestersList(studentId),
+      refreshStudentModulesList(studentId),
+    ]);
     openModal('modalStudentModules');
+  }
+
+  async function refreshStudentSemestersList(studentId) {
+    const container = document.getElementById('studentSemestersList');
+    try {
+      const enrollments = await API.apiFetch(`/students/${studentId}/semesters/`);
+      if (!enrollments.length) {
+        container.innerHTML = '<div style="color:var(--muted);font-size:0.88rem;padding:0.5rem 0;">Aucune inscription supplémentaire à un semestre.</div>';
+        return;
+      }
+      container.innerHTML = enrollments.map(enr => `
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:0.6rem 0.75rem;background:var(--card-bg,#fff);border:1px solid var(--border);border-radius:6px;">
+          <div>
+            <strong>${esc(enr.semester_code)}</strong>
+            <span style="font-size:0.75rem;color:var(--muted);margin-left:0.5rem;">(${esc(enr.classe_name)} · ${esc(enr.academic_year)})</span>
+            <div style="margin-top:0.25rem;">
+              <span class="badge ${enr.enrollment_type === 'retake' ? 'badge-absent' : 'badge-present'}">${esc(enr.enrollment_type_display)}</span>
+            </div>
+          </div>
+          <button class="btn sm outline" style="color:var(--red)" onclick="deleteSemesterEnrollment(${enr.id})">Retirer</button>
+        </div>
+      `).join('');
+    } catch (e) {
+      container.innerHTML = `<div style="color:var(--red);font-size:0.85rem;">Erreur: ${esc(e.message)}</div>`;
+    }
+  }
+
+  async function deleteSemesterEnrollment(enrollmentId) {
+    if (!confirm('Retirer cette inscription au semestre ?')) return;
+    try {
+      await API.apiFetch(`/semester-enrollments/${enrollmentId}/`, { method: 'DELETE' });
+      showToast('Inscription au semestre retirée.', 'success');
+      if (activeStudentForModules) {
+        await refreshStudentSemestersList(activeStudentForModules.id);
+        await loadStudents();
+      }
+    } catch (e) {
+      showToast(e.message, 'error');
+    }
   }
 
   async function refreshStudentModulesList(studentId) {
@@ -1605,6 +1686,32 @@
       showToast(e.message, 'error');
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  document.getElementById('btnAddStudentSemester')?.addEventListener('click', async () => {
+    if (!activeStudentForModules) return;
+    const semesterId = document.getElementById('ssSemesterSelect').value;
+    const type = document.getElementById('ssTypeSelect').value;
+    const academicYear = (document.getElementById('ssAcademicYear').value || '').trim();
+    if (!semesterId || !academicYear) {
+      showToast('Sélectionnez un semestre et indiquez l’année universitaire.', 'error');
+      return;
+    }
+    try {
+      await API.apiFetch(`/students/${activeStudentForModules.id}/semesters/`, {
+        method: 'POST',
+        body: JSON.stringify({
+          semester: parseInt(semesterId),
+          enrollment_type: type,
+          academic_year: academicYear,
+        })
+      });
+      showToast('Inscription au semestre enregistrée !', 'success');
+      await refreshStudentSemestersList(activeStudentForModules.id);
+      await loadStudents();
+    } catch (e) {
+      showToast(e.message, 'error');
     }
   });
 

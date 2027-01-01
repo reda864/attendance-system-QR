@@ -19,6 +19,7 @@ from users.views import (
     ClasseViewSet,
     ModuleEnrollmentViewSet,
     ModuleViewSet,
+    SemesterEnrollmentViewSet,
     SemesterViewSet,
     StudentViewSet,
     UserViewSet,
@@ -101,6 +102,11 @@ api_router = DefaultRouter()
 api_router.register("users", UserViewSet, basename="user")
 api_router.register("classes", ClasseViewSet, basename="classe")
 api_router.register("semesters", SemesterViewSet, basename="semester")
+api_router.register(
+    "semester-enrollments",
+    SemesterEnrollmentViewSet,
+    basename="semester-enrollment",
+)
 api_router.register("modules", ModuleViewSet, basename="module")
 api_router.register("module-enrollments", ModuleEnrollmentViewSet, basename="module-enrollment")
 api_router.register("students", StudentViewSet, basename="student")
