@@ -303,3 +303,58 @@ class ModuleEnrollment(models.Model):
     def __str__(self):
         return f"{self.student.full_name} — {self.module.name} ({self.get_enrollment_type_display()})"
 
+
+class SemesterEnrollment(models.Model):
+    """Student's academic registration in a semester, independent of module access."""
+
+    ENROLLMENT_TYPES = [
+        ("regular", "Normal (Semestre courant)"),
+        ("retake", "Enjambement / Dette (Rattrapage)"),
+        ("repeater", "Ajourné / Redoublant"),
+    ]
+
+    student = models.ForeignKey(
+        Student,
+        on_delete=models.CASCADE,
+        related_name="semester_enrollments",
+        verbose_name="Étudiant",
+    )
+    semester = models.ForeignKey(
+        Semester,
+        on_delete=models.CASCADE,
+        related_name="student_enrollments",
+        verbose_name="Semestre",
+    )
+    academic_year = models.CharField(
+        max_length=20,
+        default="2025-2026",
+        blank=True,
+        verbose_name="Année universitaire",
+    )
+    enrollment_type = models.CharField(
+        max_length=20,
+        choices=ENROLLMENT_TYPES,
+        default="regular",
+        verbose_name="Type d'inscription",
+    )
+    is_active = models.BooleanField(default=True, verbose_name="Actif")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "semester_enrollments"
+        ordering = ["-created_at"]
+        verbose_name = "Inscription Semestre"
+        verbose_name_plural = "Inscriptions Semestres"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "semester", "academic_year"],
+                name="uniq_student_semester_per_academic_year",
+            )
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.student.full_name} — {self.semester.code} "
+            f"({self.get_enrollment_type_display()})"
+        )
+

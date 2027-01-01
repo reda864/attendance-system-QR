@@ -13,7 +13,15 @@ from rest_framework.serializers import BaseSerializer
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenRefreshView
 
-from .models import Classe, Module, ModuleEnrollment, Semester, Student, User
+from .models import (
+    Classe,
+    Module,
+    ModuleEnrollment,
+    Semester,
+    SemesterEnrollment,
+    Student,
+    User,
+)
 from .permissions import IsAdmin, IsAdminOrTeacher
 from .roles import acting_as_teacher, get_active_role
 from .serializers import (
@@ -22,6 +30,7 @@ from .serializers import (
     LoginSerializer,
     ModuleEnrollmentSerializer,
     ModuleSerializer,
+    SemesterEnrollmentSerializer,
     SemesterSerializer,
     StudentSerializer,
     SwitchRoleSerializer,
@@ -281,6 +290,8 @@ class StudentViewSet(viewsets.ModelViewSet):
         return qs
 
     def get_permissions(self):
+        if self.action == "semesters" and self.request.method == "POST":
+            return [IsAuthenticated(), IsAdmin()]
         if self.action in (
             "create",
             "update",
@@ -376,6 +387,63 @@ class StudentViewSet(viewsets.ModelViewSet):
             ModuleEnrollmentSerializer(enrollment).data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
         )
+
+    @action(detail=True, methods=["get", "post"], url_path="semesters")
+    def semesters(self, request, pk=None):
+        student = self.get_object()
+        if request.method == "GET":
+            enrollments = student.semester_enrollments.filter(
+                is_active=True
+            ).select_related("semester__classe")
+            return Response(SemesterEnrollmentSerializer(enrollments, many=True).data)
+
+        payload = {**request.data, "student": student.pk}
+        semester_id = request.data.get("semester")
+        academic_year = request.data.get("academic_year", "2025-2026")
+        existing = None
+        if str(semester_id).isdigit() and isinstance(academic_year, str):
+            existing = SemesterEnrollment.objects.filter(
+                student=student,
+                semester_id=semester_id,
+                academic_year=academic_year,
+            ).first()
+
+        serializer = SemesterEnrollmentSerializer(instance=existing, data=payload)
+        serializer.is_valid(raise_exception=True)
+        enrollment = serializer.save(is_active=True)
+        return Response(
+            SemesterEnrollmentSerializer(enrollment).data,
+            status=status.HTTP_200_OK if existing else status.HTTP_201_CREATED,
+        )
+
+
+class SemesterEnrollmentViewSet(viewsets.ModelViewSet):
+    queryset = SemesterEnrollment.objects.select_related(
+        "student__classe", "semester__classe"
+    ).order_by("-created_at")
+    serializer_class = SemesterEnrollmentSerializer
+    permission_classes = [IsAuthenticated, IsAdminOrTeacher]
+
+    def get_queryset(self):
+        qs = super().get_queryset()
+        student_id = self.request.query_params.get("student")
+        if student_id:
+            qs = qs.filter(student_id=student_id)
+        semester_id = self.request.query_params.get("semester")
+        if semester_id:
+            qs = qs.filter(semester_id=semester_id)
+        classe_id = self.request.query_params.get("classe")
+        if classe_id:
+            qs = qs.filter(semester__classe_id=classe_id)
+        academic_year = self.request.query_params.get("academic_year")
+        if academic_year:
+            qs = qs.filter(academic_year=academic_year)
+        return qs
+
+    def get_permissions(self):
+        if self.action in ("create", "update", "partial_update", "destroy"):
+            return [IsAuthenticated(), IsAdmin()]
+        return [IsAuthenticated(), IsAdminOrTeacher()]
 
 
 class ModuleEnrollmentViewSet(viewsets.ModelViewSet):
